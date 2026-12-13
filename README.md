@@ -283,8 +283,8 @@ The filter can also be given directly, and it takes
 mpv-dlssg --hwdec=vulkan --vf=dlssg_vulkan=factor=4 video.mkv
 ```
 
-Sharpening is AMD FidelityFX CAS with an adjustable strength, applied on top of
-any shaders of your configuration.
+Sharpening is the AMD FidelityFX RCAS of FSR 1.0, with an adjustable strength,
+applied on top of any shaders of your configuration.
 
 ## Limitations
 

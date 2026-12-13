@@ -1,10 +1,18 @@
-// Sharpening of mpv-dlssg: AMD FidelityFX CAS (MIT license below), as ported to
-// mpv by agyild, with a strength parameter (MPVDLSSG_SHARPNESS: 0 leaves the
-// picture alone, 1 is plain CAS, above 1 exaggerates it). Used by dlssg.lua.
+// Sharpening of mpv-dlssg: AMD FidelityFX RCAS (MIT license below), the
+// sharpener of FSR 1.0, with a strength parameter (MPVDLSSG_SHARPNESS: 0
+// leaves the picture alone, 1 is plain RCAS, above 1 exaggerates it). Used by
+// dlssg.lua.
+//
+// RCAS replaces the CAS of the earlier versions. It reads the four orthogonal
+// neighbours only, estimates the noise of that 3x3 cross, and sharpens less
+// where the estimate is high, so grain and compression artifacts are not
+// amplified as much as CAS amplified them. At the same strength it sharpens
+// somewhat harder than CAS did, so the lower steps of the rotation may look
+// right where 0.75 or 1 was wanted before.
 
 // LICENSE
 // =======
-// Copyright (c) 2017-2019 Advanced Micro Devices, Inc. All rights reserved.
+// Copyright (c) 2017-2021 Advanced Micro Devices, Inc. All rights reserved.
 // -------
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
 // files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
@@ -19,28 +27,14 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 // ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-// FidelityFX CAS by AMD
-// ported to mpv by agyild
+// FidelityFX RCAS by AMD, from ffx_fsr1.h. The mpv shader around it follows
+// agyild's CAS port.
 
-// Changelog
-// Optimized texture lookups for OpenGL 4.0+, DirectX 10+, and OpenGL ES 3.1+ (9 -> 4).
-// Changed rcp + mul operations to div for better clarity when CAS_GO_SLOWER is set to 1, since the compiler should automatically
-// optimize those instructions anyway.
-// Made it directly operate on LUMA plane, since the original shader was operating on LUMA by deriving it from RGB. This should
-// cause a major increase in performance, especially on OpenGL 4.0+ renderers (4 texture lookups vs. 9)
-// Removed transparency preservation mechanism since the alpha channel is a separate source plan than LUMA
-// Added custom gamma curve support for relinearization
-// Removed final blending between the original and the sharpened pixels since it was redundant
-//
 // Notes
-// The filter is designed to run in linear light, and does have an optional relinerization and delinearization pass which
-// assumes BT.1886 content by default. Do not forget to change SOURCE_TRC and TARGET_TRC variables depending
-// on what kind of content the filter is running on. You might want to create seperate versions of the file with different
-// colorspace values, and apply them via autoprofiles. Note that running in non-linear light will result in oversharpening.
-//
-// By default the shader only runs on non-scaled content since it is designed for use without scaling, if the content is
-// scaled you should probably use CAS-scaled.glsl instead. However this behavior can be overriden by changing the WHEN
-// directives with "OUTPUT.w OUTPUT.h * LUMA.w LUMA.h * / 1.0 < !" which allows it to be used as a pre-upscale sharpener.
+// The filter runs in linear light, so the first pass relinearizes the luma
+// plane and the second one converts it back, both BT.1886 by default. Change
+// SOURCE_TRC and TARGET_TRC together, and only to a pair of the listed ones,
+// if the content is not BT.1886 (HDR, for instance, would want PQ).
 
 //!HOOK LUMA
 //!BIND HOOKED
@@ -108,15 +102,16 @@ vec4 hook() {
 
 //!HOOK LUMA
 //!BIND HOOKED
-//!DESC FidelityFX Sharpening
+//!DESC FidelityFX RCAS
 
 // User variables
-// Intensity
-#define SHARPENING 1.0 // Adjusts the range the shader adapts to high contrast (0 is not all the way off).  Higher values = more high contrast sharpening. 0.0 to 1.0.
+// FSR_RCAS_LIMIT, the point past which sharpening stops being natural
+#define RCAS_LIMIT (0.25 - (1.0 / 16.0))
 
-// Performance
-#define CAS_BETTER_DIAGONALS 1 // If set to 0, drops certain math and texture lookup operations for better performance. 0 or 1.
-#define CAS_GO_SLOWER 0 // If set to 1, disables the use of optimized approximate transcendental functions which might slightly increase accuracy in exchange of performance. 0 or 1.
+// Sharpening of noise: lowers the sharpening where the 3x3 cross looks like
+// noise rather than detail. AMD leaves it off (film grain belongs after the
+// sharpener); on compressed video it is usually worth turning on. 0 or 1.
+#define RCAS_DENOISE 0
 
 // Compatibility
 #define TARGET_TRC 4 // Is needed to convert from source colorspace to target colorspace. 0 = None (Skip conversion), 1 = Rec709, 2 = PQ, 3 = sRGB, 4 = BT.1886, 5 = HLG, 6 = Custom
@@ -152,112 +147,65 @@ float ToHlg(float linear) {
 	return hlg;
 }
 
-#if (CAS_GO_SLOWER == 0)
-
-float APrxLoSqrtF1(float a) {
-	return uintBitsToFloat((floatBitsToUint(a) >> uint(1)) + uint(0x1fbc4639));
-}
-
-float APrxLoRcpF1(float a) {
-	return uintBitsToFloat(uint(0x7ef07ebb) - floatBitsToUint(a));
-}
-
-float APrxMedRcpF1(float a) {
-	float b = uintBitsToFloat(uint(0x7ef19fff) - floatBitsToUint(a));
-	return b * (-b * a + float(2.0));
-}
-
-#endif
-
 vec4 hook()
 {
-	// fetch a 3x3 neighborhood around the pixel 'e',
-	//  a b c
+	// RCAS reads the 3x3 cross around the pixel 'e', the diagonals are not
+	// used (that is what made CAS read nine samples instead of five):
+	//    b
 	//  d(e)f
-	//  g h i
+	//    h
 
 #if (defined(HOOKED_gather) && (__VERSION__ >= 400 || (GL_ES && __VERSION__ >= 310)))
 	vec4 efhi = HOOKED_gather(vec2(HOOKED_pos + vec2(0.5) * HOOKED_pt), 0);
-
 	float e = efhi.w;
 	float f = efhi.z;
 	float h = efhi.x;
 
-	vec3 abd = HOOKED_gather(vec2(HOOKED_pos - vec2(0.5) * HOOKED_pt), 0).wzx;
-	float b = abd.y;
-	float d = abd.z;
-
-	#if (CAS_BETTER_DIAGONALS == 1)
-		float a = abd.x;
-		float i = efhi.y;
-	#endif
+	vec2 bd = HOOKED_gather(vec2(HOOKED_pos - vec2(0.5) * HOOKED_pt), 0).zx;
+	float b = bd.x;
+	float d = bd.y;
 #else
 	float e = HOOKED_tex(HOOKED_pos).r;
-	float f = HOOKED_texOff(vec2(1.0, 0.0)).r;
-	float h = HOOKED_texOff(vec2(0.0, 1.0)).r;
-	
-	#if (CAS_BETTER_DIAGONALS == 1)
-		float a = HOOKED_texOff(vec2(-1.0, -1.0)).r;
-		float i = HOOKED_texOff(vec2(1.0, 1.0)).r;
-	#endif
-	
+	float f = HOOKED_texOff(vec2( 1.0, 0.0)).r;
+	float h = HOOKED_texOff(vec2( 0.0, 1.0)).r;
 	float b = HOOKED_texOff(vec2( 0.0, -1.0)).r;
-	float d = HOOKED_texOff(vec2(-1.0,  0.0)).r;
-#endif
-#if (CAS_BETTER_DIAGONALS == 1)
-	float c = HOOKED_texOff(vec2( 1.0, -1.0)).r;
-	float g = HOOKED_texOff(vec2(-1.0,  1.0)).r;
+	float d = HOOKED_texOff(vec2(-1.0, 0.0)).r;
 #endif
 
-	// Soft min and max.
-	//  a b c			b
-	//  d e f * 0.5	+ d e f * 0.5
-	//  g h i			h
-	// These are 2.0x bigger (factored out the extra multiply).
+	// The luma plane is luma already, so the samples are used as they are; an
+	// RGB pass would first form 2 * luma as 0.5 * R + G + 0.5 * B.
 
-	float mnL = min(min(min(d, e), min(f, b)), h);
-	float mxL = max(max(max(d, e), max(f, b)), h);
-#if (CAS_BETTER_DIAGONALS == 1)
-		float mnL2 = min(mnL, min(min(a, c), min(g, i)));
-		mnL += mnL2;
+	// The extremes of the ring, and the peak range of the limiter (1 to 4).
+	float mn4 = min(min(b, d), min(f, h));
+	float mx4 = max(max(b, d), max(f, h));
 
-		float mxL2 = max(mxL, max(max(a, c), max(g, i)));
-		mxL += mxL2;
+	// How far the pixel may move towards its neighbours without overshooting.
+	// The denominators are the two that reach zero on a flat black or flat
+	// white frame, where 0 / 0 would put NaN into the picture.
+	float hitMin = min(mn4, e) / max(4.0 * mx4, 1e-6);
+	float hitMax = (1.0 - max(mx4, e)) / min(4.0 * mn4 - 4.0, -1e-6);
+
+	float lobe = max(-hitMin, hitMax);
+	lobe = max(-RCAS_LIMIT, min(lobe, 0.0));
+
+#if (RCAS_DENOISE == 1)
+	// Noise detection: how far the centre is from the mean of the cross,
+	// relative to the range of the cross. 1 is noise, 0.5 is detail.
+	float lo = min(min(min(b, d), min(e, f)), h);
+	float hi = max(max(max(b, d), max(e, f)), h);
+	float nz = 0.25 * (b + d + f + h) - e;
+	// A flat frame has no range; the epsilon keeps 0 / 0 out of the picture.
+	nz = clamp(abs(nz) / max(hi - lo, 1e-6), 0.0, 1.0);
+	lobe *= 1.0 - 0.5 * nz;
 #endif
 
-	// Smooth minimum distance to signal limit divided by smooth max.
-	const float bdval = bool(CAS_BETTER_DIAGONALS) ? 2.0 : 1.0;
-#if (CAS_GO_SLOWER == 1)
-	float ampL = clamp(min(mnL, bdval - mxL) / mxL, 0.0, 1.0);
-#else
-	float ampL = clamp(min(mnL, bdval - mxL) * APrxLoRcpF1(mxL), 0.0, 1.0);
-#endif
-
-	// Shaping amount of sharpening.
-#if (CAS_GO_SLOWER == 1)
-	ampL = sqrt(ampL);
-#else
-	ampL = APrxLoSqrtF1(ampL);
-#endif
-
-   // Filter shape.
-   //  0 w 0
-   //  w 1 w
-   //  0 w 0
-
-	const float peak = -(mix(8.0, 5.0, clamp(SHARPENING, 0.0, 1.0)));
-	float wL = ampL / peak;
-
-	// Filter.
-	// Using green coef only
-	float Weight = 1.0 + 4.0 * wL;
+	// Resolve: the centre and the four neighbours weighted by the lobe. AMD
+	// scales the lobe by exp2(-sharpness) here; the strength parameter below
+	// does the same job, on the result.
+	float rcpL = 1.0 / (4.0 * lobe + 1.0);
 	vec4 pix = vec4(0.0, 0.0, 0.0, 1.0);
-	pix.r = ((b + d + f + h) * wL) + e;
-#if (CAS_GO_SLOWER == 1)
-	pix.r /= Weight;
-#else
-	pix.r *= APrxMedRcpF1(Weight);
-#endif
+	pix.r = (lobe * (b + d + f + h) + e) * rcpL;
+
 	// Local addition: how much of the sharpening is applied, above 1 exaggerates it
 	pix.r = clamp(e + MPVDLSSG_SHARPNESS * (pix.r - e), 0.0, 1.0);
 
