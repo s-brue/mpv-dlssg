@@ -103,7 +103,7 @@ The window and menu changes in mpv:
 * menus and lists stay readable in small windows (`min_scale` option of the
   context menu and the console);
 * turning Frame Generation on or off keeps the window size;
-* default keys: `Esc` quits, `F11` toggles full screen and `Alt+1` ... `Alt+4`
+* default keys: `F11` toggles full screen and `Alt+1` ... `Alt+4`
   set the window size (`Alt+2` no longer doubles it).
 
 Seekbar thumbnails come from [thumbfast](https://github.com/po5/thumbfast), from
@@ -247,7 +247,8 @@ Playback (the usual mpv keys):
 | `s` | screenshot |
 | `i` | statistics |
 | right click on the video | menu |
-| `Esc` or `q` | quit |
+| `Esc` | leave full screen |
+| `q` | quit |
 
 The window button and `c` centre the window too. Wayland does not let a program
 place its window, so there centring needs KDE, where KWin is asked to do it.

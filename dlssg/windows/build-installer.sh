@@ -71,7 +71,7 @@ Keys: k DLSS Frame Generation (off, 2x..6x), h NVIDIA video Frame Generation
 (medium/high 2x, 4x, medium 6x), a NVIDIA Super
 Resolution, y sharpness, c window size, Alt+1..Alt+4 window at
 100/75/50/25 % of the video, Ctrl+1 full screen, Ctrl+2..Ctrl+4 window at 75/50/25 %
-of the screen, f or F11 full screen, Esc or q quit. Right click: menu.
+of the screen, f or F11 full screen, Esc leaves full screen, q quits. Right click: menu.
 The window has no title bar: drag the picture to move it and its edges to resize
 it (border=yes in portable_config\\mpv.conf brings the bar back).
 

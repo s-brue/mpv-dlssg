@@ -12,7 +12,8 @@ Unpack anywhere and drop a video on mpv-dlssg.bat.
   c    window size: 100%, 75%, 50%, 25% (also Alt+1 .. Alt+4)
   Ctrl+1 full screen, Ctrl+2 .. Ctrl+4 window at 75%, 50%, 25% of the screen
   f    full screen (also F11)
-  q    quit (also Esc)
+  q    quit
+  Esc  leave full screen
 
 Hardware (only an RTX 5080 has been tried; the rest follows NVIDIA's requirements):
 
