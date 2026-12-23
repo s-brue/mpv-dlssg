@@ -27,7 +27,7 @@ depends=(
   alsa-lib bzip2 curl dav1d fontconfig freetype2 fribidi gnutls harfbuzz
   lame lcms2 libarchive libass libbluray libcaca libcdio libcdio-paranoia libdisplay-info
   libdrm libdvdnav libdvdread libgl libjpeg-turbo libjxl libpipewire libplacebo libpulse
-  libsixel libsoxr libssh libva libvdpau libvorbis libvpx libwebp libx11 libxcb libxext libxfixes
+  libsixel libsoxr libssh smbclient libva libvdpau libvorbis libvpx libwebp libx11 libxcb libxext libxfixes
   libxkbcommon libxml2 libxpresent libxrandr libxss libxv luajit mesa nvidia-utils opus
   rubberband sndio svt-av1 uchardet vapoursynth vulkan-icd-loader wayland x264 x265 zimg zlib
 )
@@ -71,7 +71,7 @@ build() {
     --enable-libdav1d --enable-libdrm --enable-libdvdnav --enable-libdvdread \
     --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libjxl \
     --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libpulse \
-    --enable-libsoxr --enable-libssh --enable-libsvtav1 --enable-libvorbis --enable-libvpx \
+    --enable-libsmbclient --enable-libsoxr --enable-libssh --enable-libsvtav1 --enable-libvorbis --enable-libvpx \
     --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libzimg
   make
   make DESTDIR="$stage" install
